@@ -94,11 +94,40 @@ async function openMesh(file, stageEl, tools) {
       cancelAnimationFrame(raf);
       ro.disconnect();
       controls.dispose();
-      if (model) disposeObject(model.object);
+      if (model) { setNeutral(false); disposeObject(model.object); }
+      for (const m of grays.values()) m.dispose();
       renderer.dispose();
       renderer.forceContextLoss();
     },
   };
+
+  // Neutral colour: swap every material for a plain gray one (dark filament
+  // colours are hard to read on the dark stage). The originals are kept and
+  // put back when it is switched off.
+  const grays = new Map();
+  let wire = false;
+  let neutral = false;
+  const grayFor = (flat) => {
+    if (!grays.has(flat)) grays.set(flat, new THREE.MeshStandardMaterial({ color: 0xb9bdc3, roughness: 0.6, metalness: 0.03, side: THREE.DoubleSide, flatShading: flat }));
+    const g = grays.get(flat);
+    g.wireframe = wire;
+    return g;
+  };
+  function setNeutral(on) {
+    if (!model || on === neutral) return;
+    neutral = on;
+    model.object.traverse((m) => {
+      if (!m.isMesh) return;
+      if (on) {
+        m.userData.origMaterial = m.material;
+        m.material = grayFor([].concat(m.material).some((x) => x.flatShading));
+      } else if (m.userData.origMaterial) {
+        m.material = m.userData.origMaterial;
+        delete m.userData.origMaterial;
+      }
+    });
+    dirty = true;
+  }
 
   try {
     model = await loadModel(`/file/${file.id}`, file.ext);
@@ -129,13 +158,20 @@ async function openMesh(file, stageEl, tools) {
   };
   view(0.9, 0.62, 1);
 
-  let wire = false;
   const wireBtn = h('button', { class: 'btn', title: 'Wireframe', onClick: () => {
     wire = !wire;
     wireBtn.classList.toggle('on', wire);
-    st.root.traverse((m) => { if (m.isMesh) for (const mat of [].concat(m.material)) mat.wireframe = wire; });
+    st.root.traverse((m) => { if (m.isMesh) for (const mat of [].concat(m.material, m.userData.origMaterial || [])) mat.wireframe = wire; });
     dirty = true;
   } }, icon('wire', 14));
+  let neutralPref = false;
+  try { neutralPref = localStorage.viewerNeutral === '1'; } catch { /* storage unavailable */ }
+  setNeutral(neutralPref);
+  const grayBtn = h('button', { class: 'btn' + (neutral ? ' on' : ''), title: 'Show in neutral gray instead of the colours stored in the file', onClick: () => {
+    setNeutral(!neutral);
+    grayBtn.classList.toggle('on', neutral);
+    try { localStorage.viewerNeutral = neutral ? '1' : '0'; } catch { /* storage unavailable */ }
+  } }, icon('drop', 14), 'Gray');
   const gridBtn = h('button', { class: 'btn on', title: 'Ground grid', onClick: () => { gridHelper.visible = !gridHelper.visible; gridBtn.classList.toggle('on', gridHelper.visible); dirty = true; } }, icon('grid', 14));
   tools.append(
     h('div', { class: 'seg' },
@@ -143,7 +179,7 @@ async function openMesh(file, stageEl, tools) {
       h('button', { onClick: () => view(0, 0, 1) }, 'Front'),
       h('button', { onClick: () => view(1, 0, 0) }, 'Side'),
       h('button', { onClick: () => view(0, 1, 0.0001) }, 'Top')),
-    wireBtn, gridBtn);
+    grayBtn, wireBtn, gridBtn);
 
   let tris = 0;
   st.root.traverse((m) => { if (m.isMesh) { const g = m.geometry; tris += (g.index ? g.index.count : g.getAttribute('position').count) / 3; } });

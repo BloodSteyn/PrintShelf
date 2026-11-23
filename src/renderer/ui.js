@@ -47,6 +47,8 @@ const P = {
   download: '<path d="M12 4v11M7 11l5 5 5-5M5 20h14"/>',
   list: '<path d="M8 6h12M8 12h12M8 18h12M4 6h.010M4 12h.010M4 18h.010"/>',
   eye: '<path d="M2 12s3.600-7 10-7 10 7 10 7-3.600 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+  panel: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/>',
+  drop: '<path d="M12 3s6 6.500 6 11a6 6 0 0 1-12 0c0-4.500 6-11 6-11z"/>',
   wire: '<path d="M12 3 4 7.500v9L12 21l8-4.500v-9z"/><path d="M4 7.500 20 16.500M20 7.500 4 16.500M12 3v18"/>',
 };
 export function icon(name, size = 16) {

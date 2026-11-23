@@ -112,7 +112,7 @@ input { user-select: text; }
 .bulk b { margin-right: 6px; }
 
 /* ---------- detail ---------- */
-#detail { width: 320px; border-left: 1px solid var(--line); background: var(--panel); overflow-y: auto; }
+#detail { flex: none; width: 320px; border-left: 1px solid var(--line); background: var(--panel); overflow-y: auto; }
 .d-thumb { aspect-ratio: 4/3; background: radial-gradient(120% 90% at 50% 20%, #2a323d 0%, #171c22 70%); display: grid; place-items: center; position: relative; cursor: zoom-in; }
 .d-thumb img { width: 100%; height: 100%; object-fit: contain; }
 .d-thumb .close { position: absolute; right: 8px; top: 8px; background: rgba(12, 15, 18, .6); }
@@ -213,3 +213,8 @@ a { color: var(--accent); cursor: pointer; text-decoration: none; }
 a:hover { text-decoration: underline; }
 .muted { color: var(--muted); }
 .grow { flex: 1; }
+
+#detail[hidden] { display: none; }
+.detail-empty { color: var(--faint); padding-top: 120px; }
+.detail-empty p { font-size: 12px; line-height: 1.5; }
+.btn.icon-only { padding-left: 8px; padding-right: 8px; }

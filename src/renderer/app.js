@@ -10,6 +10,7 @@ const S = {
   semantic: false,
   items: [], sel: new Set(), anchor: -1,
   cardSize: localStorage.cardSize || 'm',
+  pinDetail: localStorage.pinDetail !== '0',
   sources: [], stats: {}, slicers: [], settings: {}, tags: [],
   expanded: new Set(JSON.parse(localStorage.expanded || '[]')),
   scan: null, ai: null,
@@ -66,7 +67,7 @@ const A = {
   go(view, scope) {
     S.view = view;
     if (scope) S.scope = scope;
-    if (view !== 'library') showDetail(null);
+    showDetail(null);
     S.sel.clear();
     render();
   },
@@ -218,6 +219,9 @@ function renderToolbar() {
     fmtSel, printSel, sortSel,
     f.dir ? h('button', { class: 'btn' + (f.flat ? ' on' : ''), title: 'Flat view shows everything beneath this folder', onClick: () => { f.flat = !f.flat; render(); } }, 'Flat view') : null,
     seg([['s', 'S', 'Small cards'], ['m', 'M', 'Medium cards'], ['l', 'L', 'Large cards']], S.cardSize, (v) => { S.cardSize = v; localStorage.cardSize = v; }),
+    h('button', { class: 'btn icon-only' + (S.pinDetail ? ' on' : ''), title: S.pinDetail ? 'Details panel stays open (click to show it only when a model is selected)' : 'Keep the details panel open', onClick: () => {
+      S.pinDetail = !S.pinDetail; localStorage.pinDetail = S.pinDetail ? '1' : '0'; renderToolbar(); showDetail(detailId);
+    } }, icon('panel', 15)),
     crumbs].filter(Boolean));
   if (had) { search.focus(); search.setSelectionRange(caret, caret); }
 }
@@ -437,12 +441,24 @@ let detailId = null;
 async function showDetail(id) {
   detailId = id;
   const el = $('detail');
-  if (!id) { el.hidden = true; el.replaceChildren(); return; }
+  if (!id) {
+    // Pinned: keep the panel in place so the grid never changes width under the pointer.
+    if (S.pinDetail && S.view === 'library') { el.hidden = false; el.replaceChildren(detailPlaceholder()); }
+    else { el.hidden = true; el.replaceChildren(); }
+    return;
+  }
   const f = await call('get_file', { id });
   if (detailId !== id) return;
-  if (!f) { el.hidden = true; return; }
+  if (!f) { showDetail(null); return; }
   el.hidden = false;
   renderDetail(el, f, ctx, () => { S.sel.clear(); updateSelection(); showDetail(null); });
+}
+
+function detailPlaceholder() {
+  const n = S.sel.size;
+  return h('div', { class: 'empty detail-empty' }, icon(n > 1 ? 'layers' : 'cube', 28),
+    h('h2', {}, n > 1 ? `${n} models selected` : 'No model selected'),
+    h('p', {}, n > 1 ? 'Use the bar at the bottom to tag, collect or queue them together.' : 'Click a thumbnail to see its details here. Double-click to open it in the 3D viewer.'));
 }
 
 // ------------------------------------------------------------------ shell
@@ -550,5 +566,6 @@ window.addEventListener('drop', async (e) => {
   [S.settings, S.slicers] = await Promise.all([call('get_settings'), call('slicers')]);
   await refreshMeta();
   render();
+  showDetail(null);
   pollAi();
 })();
