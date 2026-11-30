@@ -258,7 +258,13 @@ export function createWindTunnel(env) {
   const showPart = () => { for (const p of parts) for (const m of p.meshes) m.visible = part === null || p.item === part; };
   showPart();
   let points = samplePoints(root);
-  const pose = { turn: 0, tilt: 0 };
+  // base = quarter turns that stand the model up; the sliders then apply on top:
+  // roll about the model's length, turn about the vertical, tilt the nose.
+  const pose = { base: new THREE.Quaternion(), turn: 0, tilt: 0, roll: 0 };
+  const AXES = { turn: new THREE.Vector3(0, 1, 0), roll: new THREE.Vector3(1, 0, 0), tilt: new THREE.Vector3(0, 0, -1) };
+  const rotation = () => new THREE.Quaternion()
+    .setFromEuler(new THREE.Euler(THREE.MathUtils.degToRad(pose.roll), THREE.MathUtils.degToRad(pose.turn), -THREE.MathUtils.degToRad(pose.tilt), 'ZYX'))
+    .multiply(pose.base);
   let rake = 0; // -1..1 across the model
   let paused = false;
   let pace = 1 / 60;
@@ -269,23 +275,24 @@ export function createWindTunnel(env) {
 
   // Point the longest side into the wind to start with.
   const faceWind = () => {
-    const e = placed(0, 0).size;
-    pose.turn = e.z > e.x * 1.15 ? 90 : 0;
-    pose.tilt = 0;
+    pose.base.identity();
+    pose.turn = pose.tilt = pose.roll = 0;
+    const e = placed().size;
+    if (e.z > e.x * 1.15) pose.base.setFromAxisAngle(AXES.turn, Math.PI / 2);
   };
   faceWind();
 
   // ---- model pose
-  function placed(turn, tilt) {
-    const m = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(0, (turn * Math.PI) / 180, (-tilt * Math.PI) / 180, 'ZYX'));
+  function placed() {
+    const m = new THREE.Matrix4().makeRotationFromQuaternion(rotation());
     const box = new THREE.Box3(), v = new THREE.Vector3();
     for (let i = 0; i < points.length; i += 3) box.expandByPoint(v.set(points[i], points[i + 1], points[i + 2]).applyMatrix4(m));
     return { box, size: box.getSize(new THREE.Vector3()) };
   }
   function pose3d() {
-    const { box, size } = placed(pose.turn, pose.tilt);
+    const { box, size } = placed();
     const c = box.getCenter(new THREE.Vector3());
-    root.rotation.set(0, (pose.turn * Math.PI) / 180, (-pose.tilt * Math.PI) / 180, 'ZYX');
+    root.quaternion.copy(rotation());
     root.position.set(-c.x, -box.min.y, -c.z);
     root.updateMatrixWorld(true);
     ext = size;
@@ -512,6 +519,11 @@ export function createWindTunnel(env) {
   };
   const turnRow = slider('Turn', 'Turn the model to face the wind', -180, 180, pose.turn, (v) => { pose.turn = v; turned(); }, settled);
   const tiltRow = slider('Tilt', 'Nose up or down (angle of attack)', -90, 90, 0, (v) => { pose.tilt = v; turned(); }, settled);
+  const rollRow = slider('Roll', 'Lean the model sideways, around its own length', -180, 180, 0, (v) => { pose.roll = v; turned(); }, settled);
+  const quarter = (axis, label, title) => h('button', { class: 'btn', title, onClick: () => {
+    pose.base.premultiply(new THREE.Quaternion().setFromAxisAngle(AXES[axis], Math.PI / 2));
+    settled();
+  } }, label);
   const rakeRow = slider('Slice', 'Move the smoke nozzles across the model', -100, 100, 0, (v) => { rake = v / 100; aim(); });
   const pauseBtn = h('button', { class: 'btn', title: 'Freeze the air', onClick: () => {
     paused = !paused;
@@ -531,8 +543,7 @@ export function createWindTunnel(env) {
     showPart();
     points = samplePoints(root);
     faceWind();
-    turnRow.set(pose.turn);
-    tiltRow.set(0);
+    for (const row of [turnRow, rollRow, tiltRow]) row.set(0);
     pose3d();
     rebuild();
     look();
@@ -545,9 +556,13 @@ export function createWindTunnel(env) {
     slider('Wind', 'How fast the air moves', 10, 300, prefs.speed, (v) => { prefs.speed = v; showSpeed(); save(); }),
     slider('Swirl', 'How lively the wake and gusts are', 0, 100, prefs.swirl, (v) => { prefs.swirl = v; save(); }),
     slider('Lines', 'How many streams or nozzles', 10, 150, prefs.lines, (v) => { prefs.lines = v; save(); aim(); }),
-    rakeRow, turnRow, tiltRow,
+    rakeRow, turnRow, rollRow, tiltRow,
+    h('div', { class: 'wt-row', title: 'Quarter turns: stand up a model that was laid down for printing' }, h('span', {}, '90°'),
+      h('div', { class: 'wt-quarters' },
+        quarter('turn', 'Turn', 'Quarter turn around the vertical'),
+        quarter('roll', 'Roll', 'Quarter roll around the wind direction'),
+        quarter('tilt', 'Tilt', 'Quarter tilt, nose up'))),
     h('div', { class: 'wt-buttons' },
-      h('button', { class: 'btn', title: 'Turn the model a quarter turn', onClick: () => { pose.turn = ((pose.turn + 270) % 360) - 180; turnRow.set(pose.turn); settled(); } }, icon('refresh', 13), '90°'),
       floorBtn, pauseBtn,
       h('button', { class: 'btn', title: 'Start again with clean air', onClick: () => flow.reset() }, 'Restart')),
     h('label', { class: 'wt-row' }, h('span', {}, 'Detail'), detailSelect),

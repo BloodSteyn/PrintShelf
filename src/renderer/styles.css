@@ -229,6 +229,7 @@ a:hover { text-decoration: underline; }
 .wt-row input { width: 100%; min-width: 0; accent-color: var(--accent); }
 .wt-row output { text-align: right; font-variant-numeric: tabular-nums; }
 .wt-row select { grid-column: 2 / 4; padding: 4px 8px; }
-.wt-buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-.wt-buttons .btn { justify-content: center; padding: 5px 4px; font-size: 12px; }
+.wt-buttons { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.wt-quarters { grid-column: 2 / 4; display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.wt-buttons .btn, .wt-quarters .btn { justify-content: center; padding: 5px 4px; font-size: 12px; }
 .wt-note { color: var(--faint); font-size: 11px; }
