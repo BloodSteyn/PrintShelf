@@ -218,3 +218,17 @@ a:hover { text-decoration: underline; }
 .detail-empty { color: var(--faint); padding-top: 120px; }
 .detail-empty p { font-size: 12px; line-height: 1.5; }
 .btn.icon-only { padding-left: 8px; padding-right: 8px; }
+
+/* ---------- wind tunnel ---------- */
+.wt-panel { position: absolute; left: 14px; top: 14px; width: 264px; max-height: calc(100% - 56px); overflow-y: auto; display: flex; flex-direction: column; gap: 9px; padding: 12px; background: rgba(16, 20, 25, .86); border: 1px solid var(--line); border-radius: var(--r); backdrop-filter: blur(8px); }
+.wt-head { display: flex; align-items: baseline; justify-content: space-between; font-weight: 600; }
+.wt-speed { color: var(--muted); font-weight: 400; font-size: 12px; font-variant-numeric: tabular-nums; }
+.wt-speed b { color: var(--accent); font-size: 22px; font-weight: 650; }
+.wt-styles button { flex: 1; padding: 5px 2px; }
+.wt-row { display: grid; grid-template-columns: 44px 1fr 32px; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; }
+.wt-row input { width: 100%; min-width: 0; accent-color: var(--accent); }
+.wt-row output { text-align: right; font-variant-numeric: tabular-nums; }
+.wt-row select { grid-column: 2 / 4; padding: 4px 8px; }
+.wt-buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.wt-buttons .btn { justify-content: center; padding: 5px 4px; font-size: 12px; }
+.wt-note { color: var(--faint); font-size: 11px; }

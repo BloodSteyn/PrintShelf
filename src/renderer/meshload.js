@@ -341,6 +341,7 @@ function parse3mf(buf, opts = {}) {
     return new THREE.Mesh(g, flatMat(DEFAULT_COLOR, true));
   }
 
+  let itemIndex = 0;
   function add(modelKey, objectId, matrix, rootObjId, depth) {
     const model = models.get(modelKey);
     const obj = model && model.objects.get(String(objectId));
@@ -350,6 +351,7 @@ function parse3mf(buf, opts = {}) {
       const ext = extruderOf.get(rootObjId + '/' + obj.id) ?? extruderOf.get(String(rootObjId));
       const mesh = meshFor(modelKey, model, obj, filamentColor(ext));
       mesh.applyMatrix4(matrix);
+      mesh.userData.item = itemIndex; // which thing on the plate this belongs to
       group.add(mesh);
       return;
     }
@@ -360,7 +362,10 @@ function parse3mf(buf, opts = {}) {
   }
 
   const items = root.items.length ? root.items : [...root.objects.values()].map((o) => ({ objectid: o.id, transform: null }));
-  for (const it of items) add(it.path ? norm3mf(it.path) : rootKey, it.objectid, matrixFrom(it.transform), it.objectid, 0);
+  for (const it of items) {
+    add(it.path ? norm3mf(it.path) : rootKey, it.objectid, matrixFrom(it.transform), it.objectid, 0);
+    itemIndex++;
+  }
   if (!group.children.length) throw new Error(pack.gcodeOnly ? 'Sliced project: it holds G-code only, no mesh' : '3MF contains no printable mesh');
 
   const scale = { micron: 0.001, millimeter: 1, centimeter: 10, inch: 25.4, foot: 304.8, meter: 1000 }[root.unit] || 1;

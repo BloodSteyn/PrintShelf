@@ -27,6 +27,8 @@ the window. `npm run samples` writes a small test library to `./samples`.
   Every model inside gets a thumbnail; opening one extracts only that entry.
 - **Viewer**: orbit, pan, zoom, preset views, wireframe. Multi-part Bambu/Orca
   3MF projects load with every part in place and per-part filament colours.
+- **Wind tunnel** (in the viewer, just for fun): a live GPU air-flow simulation
+  around the model, shown as laser, smoke, CFD, neon or ink. Not engineering data.
 - **Organise**: search, tags, collections, favourites, creator / licence /
   source URL, notes, printed status, print queue.
 - **Duplicates**: same bytes → same mesh in another format → moved, rotated,

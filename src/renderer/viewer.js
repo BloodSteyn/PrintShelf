@@ -3,7 +3,8 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { loadModel, stage, disposeObject } from './meshload.js';
-import { h, icon, fmtNum, fmtSize } from './ui.js';
+import { createWindTunnel, flowSupported } from './windtunnel.js';
+import { h, icon, fmtNum, fmtSize, toast } from './ui.js';
 
 const MESH = new Set(['stl', '3mf', 'obj', 'ply', 'glb', 'gltf', 'fbx']);
 let current = null;
@@ -54,12 +55,13 @@ async function openMesh(file, stageEl, tools) {
   stageEl.append(loading);
   const canvas = h('canvas');
   stageEl.append(canvas);
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.setClearColor(0x000000, 0);
   renderer.toneMapping = THREE.NeutralToneMapping;
   const scene = new THREE.Scene();
-  scene.add(new THREE.HemisphereLight(0xffffff, 0x55606c, 1.4));
+  const sky = new THREE.HemisphereLight(0xffffff, 0x55606c, 1.4);
+  scene.add(sky);
   const key = new THREE.DirectionalLight(0xffffff, 2.2);
   scene.add(key);
   const cam = new THREE.PerspectiveCamera(32, 1, 0.1, 10000);
@@ -67,24 +69,27 @@ async function openMesh(file, stageEl, tools) {
   controls.enableDamping = true;
   controls.dampingFactor = 0.12;
 
-  let raf = 0, alive = true, model = null, dirty = true;
+  let raf = 0, alive = true, model = null, dirty = true, tunnel = null, last = 0;
   const resize = () => {
     const w = stageEl.clientWidth, hh = stageEl.clientHeight;
     if (!w || !hh) return;
     renderer.setSize(w, hh, false);
     cam.aspect = w / hh;
     cam.updateProjectionMatrix();
+    if (tunnel) tunnel.resize();
     dirty = true;
   };
   const ro = new ResizeObserver(resize);
   ro.observe(stageEl);
   controls.addEventListener('change', () => { dirty = true; });
-  const tick = () => {
+  const tick = (now = 0) => {
     if (!alive) return;
     raf = requestAnimationFrame(tick);
-    if (controls.update() || dirty) {
+    const seconds = (now - last) / 1000;
+    last = now;
+    if (controls.update() || dirty || tunnel) {
       key.position.copy(cam.position).add(new THREE.Vector3(0.4, 0.9, 0.2).multiplyScalar(cam.position.length()));
-      renderer.render(scene, cam);
+      if (tunnel) tunnel.frame(Math.max(seconds, 0)); else renderer.render(scene, cam);
       dirty = false;
     }
   };
@@ -93,6 +98,7 @@ async function openMesh(file, stageEl, tools) {
       alive = false;
       cancelAnimationFrame(raf);
       ro.disconnect();
+      if (tunnel) { tunnel.dispose(); tunnel = null; }
       controls.dispose();
       if (model) { setNeutral(false); disposeObject(model.object); }
       for (const m of grays.values()) m.dispose();
@@ -158,28 +164,40 @@ async function openMesh(file, stageEl, tools) {
   };
   view(0.9, 0.62, 1);
 
+  const changeMaterials = (fn) => (tunnel ? tunnel.withMaterials(fn) : fn());
   const wireBtn = h('button', { class: 'btn', title: 'Wireframe', onClick: () => {
     wire = !wire;
     wireBtn.classList.toggle('on', wire);
-    st.root.traverse((m) => { if (m.isMesh) for (const mat of [].concat(m.material, m.userData.origMaterial || [])) mat.wireframe = wire; });
+    changeMaterials(() => st.root.traverse((m) => { if (m.isMesh) for (const mat of [].concat(m.material, m.userData.origMaterial || [])) mat.wireframe = wire; }));
     dirty = true;
   } }, icon('wire', 14));
   let neutralPref = false;
   try { neutralPref = localStorage.viewerNeutral === '1'; } catch { /* storage unavailable */ }
   setNeutral(neutralPref);
   const grayBtn = h('button', { class: 'btn' + (neutral ? ' on' : ''), title: 'Show in neutral gray instead of the colours stored in the file', onClick: () => {
-    setNeutral(!neutral);
+    changeMaterials(() => setNeutral(!neutral));
     grayBtn.classList.toggle('on', neutral);
     try { localStorage.viewerNeutral = neutral ? '1' : '0'; } catch { /* storage unavailable */ }
   } }, icon('drop', 14), 'Gray');
   const gridBtn = h('button', { class: 'btn on', title: 'Ground grid', onClick: () => { gridHelper.visible = !gridHelper.visible; gridBtn.classList.toggle('on', gridHelper.visible); dirty = true; } }, icon('grid', 14));
+  const windBtn = h('button', { class: 'btn', title: 'Put the model in a wind tunnel', onClick: () => {
+    if (tunnel) { tunnel.dispose(); tunnel = null; }
+    else if (!flowSupported(renderer)) return toast('The wind tunnel needs a graphics card with floating-point textures.', 'error');
+    else {
+      try { tunnel = createWindTunnel({ renderer, scene, cam, controls, root: st.root, lights: [sky, key], stageEl }); }
+      catch (e) { toast('Could not start the wind tunnel: ' + (e.message || e), 'error'); }
+    }
+    stageEl.tunnel = tunnel; // for tests
+    windBtn.classList.toggle('on', !!tunnel);
+    dirty = true;
+  } }, icon('wind', 14), 'Wind tunnel');
   tools.append(
     h('div', { class: 'seg' },
       h('button', { onClick: () => view(0.9, 0.62, 1) }, 'Iso'),
       h('button', { onClick: () => view(0, 0, 1) }, 'Front'),
       h('button', { onClick: () => view(1, 0, 0) }, 'Side'),
       h('button', { onClick: () => view(0, 1, 0.0001) }, 'Top')),
-    grayBtn, wireBtn, gridBtn);
+    windBtn, grayBtn, wireBtn, gridBtn);
 
   let tris = 0;
   st.root.traverse((m) => { if (m.isMesh) { const g = m.geometry; tris += (g.index ? g.index.count : g.getAttribute('position').count) / 3; } });
