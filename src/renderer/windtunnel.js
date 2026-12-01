@@ -14,9 +14,9 @@ export { flowSupported };
 
 const STYLES = {
   laser: { label: 'Laser', title: 'Smoke threads lit by a green laser sheet', id: 0, bg: 0x010503, light: 0.16, bloom: 0.3, smoke: true, lines: true, width: 2.2, glow: true },
-  smoke: { label: 'Smoke', title: 'White smoke from a row of nozzles', id: 1, bg: 0x0b0e12, light: 0.85, bloom: 0, smoke: true, volume: true },
+  smoke: { label: 'Smoke', title: 'White smoke from a row of nozzles', id: 1, bg: 0x0b0e12, light: 0.85, bloom: 0, smoke: true, volume: true, stretch: true },
   cfd: { label: 'CFD', title: 'Streams coloured by speed, model coloured by pressure', id: 2, bg: 0x04060a, light: 0.8, bloom: 0, lines: true, width: 2.6 },
-  neon: { label: 'Neon', title: 'Glowing streams that turn orange where the air swirls', id: 3, bg: 0x02050c, light: 0.5, bloom: 0.3, lines: true, width: 1.5, glow: true },
+  neon: { label: 'Neon', title: 'Glowing streams that turn orange where the air swirls', id: 3, bg: 0x02050c, light: 0.5, bloom: 0.3, lines: true, width: 1.5, glow: true, stretch: true },
   ink: { label: 'Ink', title: 'Rainbow dye that mixes in the wake', id: 4, bg: 0x07080c, light: 0.75, bloom: 0, smoke: true, volume: true },
 };
 const QUALITY = {
@@ -25,7 +25,9 @@ const QUALITY = {
   high: { cells: 2.2e6, dye: 8e6, iterations: 36, rays: 160, res: 1 },
 };
 const MAX_LINES = 900;
-const DEFAULTS = { style: 'laser', quality: 'medium', speed: 120, swirl: 40, lines: 50, floor: true };
+const DEFAULTS = { style: 'laser', quality: 'medium', speed: 120, swirl: 40, lines: 50, floor: true, rotate: 0, tall: 0, wide: 0 };
+const LIMITS = { rotate: [-90, 90], tall: [-90, 100], wide: [0, 100] };
+const MAX_SHEETS = 15;
 
 const COLOR_GLSL = /* glsl */`
 vec3 turbo(float x) {
@@ -44,7 +46,7 @@ vec3 turbo(float x) {
 const LINE_VERT = /* glsl */`
 uniform sampler2D A, V, W;
 uniform ivec3 N; uniform ivec2 T;
-uniform vec3 gMin; uniform float gH, width, sheetZ; uniform vec2 view; uniform int points, ticks, style;
+uniform vec3 gMin; uniform vec3 sheetN; uniform float gH, width, sheetD; uniform vec2 view; uniform int points, ticks, style;
 out float vSide, vAlpha, vSpeed, vSwirl, vPulse;
 ${GRID_GLSL}
 ${VEL_GLSL}
@@ -70,7 +72,7 @@ void main() {
   vSide = position.y;
   vAlpha = (1.0 - smoothstep(1.8, 4.0, seg)) * mix(1.0, style == 2 ? 0.8 : style == 0 ? 0.18 : 0.4, spread);
   vAlpha *= smoothstep(0.0, 4.0, float(points - 1 - k)) * (1.0 - smoothstep(float(N.x) * 0.9, float(N.x) - 2.0, a.x));
-  if (style == 0) { float d = (a.z - sheetZ) / 2.2; vAlpha *= exp(-d * d); }
+  if (style == 0) { float d = (dot(a.xyz, sheetN) - sheetD) / 2.2; vAlpha *= exp(-d * d); }
   vSpeed = length(gVel(V, a.xyz, N, T));
   vSwirl = gTri(W, a.xyz - 0.5, N, T).a;
   float born = float(ticks - k) / 70.0 + fract(sin(float(gl_InstanceID) * 12.9898) * 43758.5453);
@@ -112,13 +114,14 @@ void main() {
 // The laser sheet: a lit slice through the smoke.
 const SHEET_FRAG = /* glsl */`
 in vec3 vG; out vec4 o;
-uniform sampler2D Q; uniform ivec3 N, ND; uniform ivec2 TD; uniform float scale;
+uniform sampler2D Q; uniform ivec3 N, ND; uniform ivec2 TD; uniform float scale; uniform vec3 sheetN;
 ${GRID_GLSL}
 void main() {
   float d = 0.0;
-  for (int i = -1; i <= 1; i++) d += gTri(Q, (vG + vec3(0.0, 0.0, float(i))) * scale - 0.5, ND, TD).a / 3.0;
+  for (int i = -1; i <= 1; i++) d += gTri(Q, (vG + sheetN * float(i)) * scale - 0.5, ND, TD).a / 3.0;
   vec3 e = min(vG, vec3(N - 1) - vG);
-  float edge = smoothstep(0.0, 8.0, min(e.x, e.y));
+  // Fade by the distance to each wall measured along the sheet.
+  float edge = smoothstep(0.0, 8.0, min(e.x, min(e.y / max(abs(sheetN.z), 1e-3), e.z / max(abs(sheetN.y), 1e-3))));
   o = vec4((vec3(0.02, 0.85, 0.25) * d * 0.55 + vec3(0.0, 0.006, 0.002)) * edge, 1.0);
 }`;
 
@@ -198,7 +201,7 @@ const SURFACE_HEAD = /* glsl */`
 varying vec3 vTunnel;
 uniform highp sampler2D wtP, wtS;
 uniform ivec3 wtN; uniform ivec2 wtT;
-uniform vec3 wtMin; uniform float wtH, wtSheet; uniform int wtStyle;
+uniform vec3 wtMin, wtSheetN; uniform float wtH, wtSheet; uniform int wtStyle;
 ${GRID_GLSL}
 ${COLOR_GLSL}
 // Pressure near the surface, using only cells that hold air.
@@ -222,9 +225,11 @@ const SURFACE_BODY = /* glsl */`
   vec3 wtNrm = normalize(cross(dFdx(vTunnel), dFdy(vTunnel)));
   if (dot(wtNrm, cameraPosition - vTunnel) < 0.0) wtNrm = -wtNrm;
   if (wtStyle == 0) {
-    float d = (wtG.z - wtSheet) / 0.55;
+    float d = (dot(wtG, wtSheetN) - wtSheet) / 0.55;
     outgoingLight *= vec3(0.35, 1.0, 0.5);
-    float face = 0.25 + 0.75 * max(max(wtNrm.y, -wtNrm.x), 0.0);
+    // Lit from above; a sheet lying flat is lit from both sides instead.
+    float along = dot(wtNrm, vec3(0.0, wtSheetN.z, -wtSheetN.y));
+    float face = 0.25 + 0.75 * max(max(mix(along, abs(along), abs(wtSheetN.y)), -wtNrm.x), 0.0);
     outgoingLight += (vec3(0.1, 1.0, 0.35) * exp(-d * d) * 2.2 + vec3(0.0, 0.10, 0.03) * exp(-abs(d) * 0.06)) * face;
   } else if (wtStyle == 2 || wtStyle == 3) {
     vec2 s = wtAir(wtG + wtNrm * 1.5) + wtAir(wtG + wtNrm * 2.5) * 0.5;
@@ -249,6 +254,7 @@ export function createWindTunnel(env) {
   try { prefs = { ...prefs, ...JSON.parse(localStorage.windTunnel || '{}') }; } catch { /* use the defaults */ }
   if (!STYLES[prefs.style]) prefs.style = DEFAULTS.style;
   if (!QUALITY[prefs.quality]) prefs.quality = DEFAULTS.quality;
+  for (const [key, [min, max]] of Object.entries(LIMITS)) prefs[key] = Number.isFinite(prefs[key]) ? THREE.MathUtils.clamp(prefs[key], min, max) : DEFAULTS[key];
   const save = () => { try { localStorage.windTunnel = JSON.stringify(prefs); } catch { /* storage unavailable */ } };
 
   const before = { background: scene.background, lights: lights.map((l) => l.intensity), cam: cam.position.clone(), target: controls.target.clone() };
@@ -302,11 +308,12 @@ export function createWindTunnel(env) {
   const shared = {
     Q: { value: null }, A: { value: null }, V: { value: null }, W: { value: null },
     N: { value: null }, T: { value: null }, ND: { value: null }, TD: { value: null },
-    gMin: { value: new THREE.Vector3() }, gH: { value: 1 }, scale: { value: 1 }, style: { value: 0 }, sheetZ: { value: 0 },
+    gMin: { value: new THREE.Vector3() }, gH: { value: 1 }, scale: { value: 1 }, style: { value: 0 },
+    sheetN: { value: new THREE.Vector3(0, 0, 1) }, sheetD: { value: 0 },
   };
   const surface = {
     wtP: { value: null }, wtS: { value: null }, wtN: shared.N, wtT: shared.T, wtMin: shared.gMin, wtH: shared.gH,
-    wtSheet: shared.sheetZ, wtStyle: shared.style,
+    wtSheet: shared.sheetD, wtSheetN: shared.sheetN, wtStyle: shared.style,
   };
   const group = new THREE.Group();
   scene.add(group);
@@ -396,7 +403,7 @@ export function createWindTunnel(env) {
     const real = n.clone().subScalar(1).multiplyScalar(cell);
     box.scale.copy(real);
     box.position.copy(d.min).addScaledVector(real, 0.5);
-    sheet.scale.set(real.x, real.y, 1);
+    sheet.scale.set(real.x, 2 * Math.hypot(real.y, real.z), 1); // reaches every wall at any angle; the shader trims it
     shared.N.value = flow.n; shared.T.value = flow.t; shared.ND.value = flow.nd; shared.TD.value = flow.td;
     shared.gMin.value.copy(flow.min); shared.gH.value = flow.h; shared.scale.value = flow.scale;
     smokeUniforms.rays.value = q.rays;
@@ -409,61 +416,108 @@ export function createWindTunnel(env) {
     info.textContent = `${flow.n.x} × ${flow.n.y} × ${flow.n.z} cells`;
   }
 
-  /** Places the nozzles for the current style. */
+  /**
+   * Places the nozzles for the current style. They sit on a flat pattern facing
+   * the wind with two directions: "up" the sheet and "across" it. Rotate turns
+   * both around the wind, so nothing about the model or the air changes.
+   */
   function aim() {
     const f = flow, st = STYLES[prefs.style], k = prefs.lines / 50;
+    const { clamp, lerp } = THREE.MathUtils;
     const cells = (v) => v / f.h;
     const floorY = -f.min.y / f.h;
     const midZ = -f.min.z / f.h;
     const tall = cells(ext.y), wide = cells(ext.z);
-    const z0 = THREE.MathUtils.clamp(midZ + rake * wide * 0.5, 3, f.n.z - 4);
     const front = -f.min.x / f.h - cells(ext.x) / 2; // first x the model reaches
     const low = Math.max(prefs.floor ? floorY + 0.03 * tall + 0.6 : floorY - 0.4 * tall, 1.5);
     const high = Math.min(floorY + tall * 1.45 + 2, f.n.y - 3);
-    const put = [];
     const x0 = 1.5;
-    const row = (i, count, a, b) => (count < 2 ? (a + b) / 2 : a + ((b - a) * i) / (count - 1));
+
+    // Positions across the wind are [y, z]. Upright: up = +y, across = +z.
+    const angle = THREE.MathUtils.degToRad(prefs.rotate);
+    const c = Math.cos(angle), s = Math.sin(angle), flat = Math.abs(s);
+    const up = [c, -s], across = [s, c];
+    const bounds = [[Math.min(low, 1.5), f.n.y - 3], [2, f.n.z - 3]];
+    const mid = floorY + tall / 2;
+    const slice = prefs.style === 'cfd' || prefs.style === 'ink' ? 0 : rake * (c * wide + flat * tall) * 0.5;
+    const centre = [mid + across[0] * slice, midZ + across[1] * slice].map((v, i) => clamp(v, bounds[i][0] + 1, bounds[i][1] - 1));
+    const spot = (u, v) => [centre[0] + up[0] * u + across[0] * v, centre[1] + up[1] * u + across[1] * v];
+    const isInside = ([y, z]) => y >= bounds[0][0] - 0.01 && y <= bounds[0][1] + 0.01 && z >= bounds[1][0] - 0.01 && z <= bounds[1][1] + 0.01;
+    /** How far from the centre to the tunnel wall, going one way. */
+    const reach = (dir, sign) => Math.min(...dir.map((d, i) => {
+      const step = d * sign;
+      return Math.abs(step) < 1e-6 ? Infinity : ((step > 0 ? bounds[i][1] : bounds[i][0]) - centre[i]) / step;
+    }));
+    /** 0 = normal, 1 = out to the walls, below 0 = smaller. */
+    const stretch = (from, to, amount, limitLow, limitHigh) => {
+      from = Math.max(from, -limitLow); to = Math.min(to, limitHigh);
+      return amount < 0 ? [from * (1 + amount), to * (1 + amount)] : [lerp(from, -limitLow, amount), lerp(to, limitHigh, amount)];
+    };
+    const tallBy = st.stretch ? prefs.tall / 100 : 0, wideBy = st.stretch ? prefs.wide / 100 : 0;
+    const above = high - mid, below = low - mid, beside = wide * 0.725 + 2;
+    const [u0, u1] = stretch(c * below - flat * beside, c * above + flat * beside, tallBy, reach(up, -1), reach(up, 1));
+    // Styles that fill an area; the others start as a thin sheet.
+    const area = (part) => stretch(
+      -c * wide * part + (s > 0 ? s * below : s * above), c * wide * part + (s > 0 ? s * above : s * below), 0, reach(across, -1), reach(across, 1));
+    const thin = (half) => stretch(-half, half, wideBy, reach(across, -1), reach(across, 1));
+    const row = (i, count, from, to) => (count < 2 ? (from + to) / 2 : from + ((to - from) * i) / (count - 1));
+    const put = [];
+    const add = (u, v) => { const p = spot(u, v); if (isInside(p)) put.push([x0, p[0], p[1]]); };
+    const nozzles = (x, u, v, gapU, gapV, countU, countV) => {
+      const [y, z] = spot(u, v);
+      f.dye.nozzle.set(x, y, z); f.dye.gap.set(gapU, gapV); f.dye.count.set(countU, countV); f.dye.turn.set(c, s);
+    };
+    layers = 1;
+    let thick = 0.42; // how solid the smoke looks
 
     if (prefs.style === 'laser') {
       const count = Math.max(4, Math.round(22 * k));
-      for (let i = 0; i < count; i++) put.push([x0, row(i, count, low, high), z0]);
+      for (let i = 0; i < count; i++) add(row(i, count, u0, u1), 0);
       Object.assign(f.dye, { radius: Math.max(0.9, 1.3 / f.scale), rainbow: 0, puff: 0.15, fade: 0.997 });
-      f.dye.nozzle.set(x0 + 1, low, z0); f.dye.gap.set((high - low) / (count - 1), 1); f.dye.count.set(count, 1);
+      nozzles(x0 + 1, u0, 0, (u1 - u0) / (count - 1), 1, count, 1);
     } else if (prefs.style === 'cfd') {
-      const left = Math.max(midZ - wide * 0.62, 2), right = Math.min(midZ + wide * 0.62, f.n.z - 3);
-      const total = THREE.MathUtils.clamp(Math.round(90 * k), 12, MAX_LINES);
-      const ny = Math.max(2, Math.round(Math.sqrt((total * (high - low)) / (right - left))));
-      const nz = Math.max(2, Math.floor(total / ny));
-      for (let j = 0; j < nz; j++) for (let i = 0; i < ny; i++) put.push([x0, row(i, ny, low, high), row(j, nz, left, right)]);
+      const [v0, v1] = area(0.62);
+      const total = clamp(Math.round(90 * k), 12, MAX_LINES);
+      const nu = Math.max(2, Math.round(Math.sqrt((total * (u1 - u0)) / (v1 - v0))));
+      const nv = Math.max(2, Math.floor(total / nu));
+      for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) add(row(i, nu, u0, u1), row(j, nv, v0, v1));
     } else if (prefs.style === 'neon') {
-      const sheets = 5, count = Math.min(Math.floor(MAX_LINES / sheets), Math.max(6, Math.round(60 * k)));
-      for (let j = 0; j < sheets; j++) for (let i = 0; i < count; i++) {
-        put.push([x0, row(i + (j % 2) * 0.5, count + 1, low, high), THREE.MathUtils.clamp(z0 + (j - 2) * Math.max(0.05 * wide, 0.6), 2, f.n.z - 3)]);
-      }
+      const spacing = Math.max(0.05 * (c * wide + flat * tall), 0.6);
+      const [v0, v1] = thin(2 * spacing);
+      // A wider flow gets more sheets, sharing out the lines there are.
+      const sheets = clamp(Math.round((v1 - v0) / spacing) + 1, 5, MAX_SHEETS);
+      const count = Math.min(Math.floor(MAX_LINES / sheets), Math.max(6, Math.round(60 * k)));
+      for (let j = 0; j < sheets; j++) for (let i = 0; i < count; i++) add(row(i + (j % 2) * 0.5, count + 1, u0, u1), row(j, sheets, v0, v1));
+      layers = sheets;
     } else if (prefs.style === 'smoke') {
       const count = Math.max(3, Math.round(9 * k));
-      const gap = (high - low) / (count - 1);
-      const r = THREE.MathUtils.clamp(gap * 0.2, 1.6 / f.scale, 0.06 * tall + 1.6);
+      const gapU = (u1 - u0) / (count - 1);
+      const r = clamp(gapU * 0.2, 1.6 / f.scale, 0.06 * tall + 1.6);
+      const [v0, v1] = thin(0);
+      const rows = Math.max(1, Math.round((v1 - v0) / Math.max(gapU, r * 2.5)) + (wideBy > 0 ? 1 : 0));
       Object.assign(f.dye, { radius: r, rainbow: 0, puff: 0.3, fade: 0.9985 });
-      f.dye.nozzle.set(Math.max(3, front * 0.3), Math.max(low, r), z0); f.dye.gap.set(gap, 1); f.dye.count.set(count, 1);
+      nozzles(Math.max(3, front * 0.3), u0, rows > 1 ? v0 : 0, gapU, rows > 1 ? (v1 - v0) / (rows - 1) : 1, count, rows);
+      f.dye.nozzle.y = Math.max(f.dye.nozzle.y, r);
+      thick /= 1 + 0.75 * (rows - 1); // thinner as rows are added, or they hide the model
     } else {
       const cols = Math.max(3, Math.round(5 * Math.sqrt(k))), rows = Math.max(4, Math.round(11 * Math.sqrt(k)));
-      const left = Math.max(midZ - wide * 0.5, 2), right = Math.min(midZ + wide * 0.5, f.n.z - 3);
-      const gy = (high - low) / (rows - 1), gz = (right - left) / (cols - 1);
-      const r = Math.max(Math.min(gy, gz) * 0.34, 1.5 / f.scale);
+      const [v0, v1] = area(0.5);
+      const gapU = (u1 - u0) / (rows - 1), gapV = (v1 - v0) / (cols - 1);
+      const r = Math.max(Math.min(gapU, gapV) * 0.34, 1.5 / f.scale);
       Object.assign(f.dye, { radius: r, rainbow: 1, puff: 0.1, fade: 0.999 });
-      f.dye.nozzle.set(Math.max(3, front * 0.3), low, left); f.dye.gap.set(gy, gz); f.dye.count.set(rows, cols);
+      nozzles(Math.max(3, front * 0.3), u0, v0, gapU, gapV, rows, cols);
     }
-    layers = prefs.style === 'neon' ? 5 : 1;
-    gap = ((high - low) * f.h * layers) / Math.max(put.length, 1);
+    gap = ((u1 - u0) * f.h * layers) / Math.max(put.length, 1);
     f.seedData.fill(0);
     put.slice(0, MAX_LINES).forEach((p, i) => f.seedData.set(p, i * 4));
     f.seeds.needsUpdate = true;
     lines.geometry.instanceCount = Math.min(put.length, MAX_LINES);
 
-    smokeUniforms.density.value = prefs.style === 'ink' ? 0.16 * Math.cbrt(1e6 / (f.n.x * f.n.y * f.n.z)) ** -1 : 0.42;
-    shared.sheetZ.value = z0;
-    sheet.position.set(box.position.x, box.position.y, f.min.z + z0 * f.h);
+    smokeUniforms.density.value = prefs.style === 'ink' ? 0.16 * Math.cbrt(1e6 / (f.n.x * f.n.y * f.n.z)) ** -1 : thick;
+    shared.sheetN.value.set(0, across[0], across[1]);
+    shared.sheetD.value = centre[0] * across[0] + centre[1] * across[1];
+    sheet.position.set(box.position.x, f.min.y + centre[0] * f.h, f.min.z + centre[1] * f.h);
+    sheet.rotation.x = -angle;
 
     const bg = new THREE.Color(st.bg);
     scene.background = bg;
@@ -505,6 +559,7 @@ export function createWindTunnel(env) {
   const restyle = () => {
     for (const b of styleSeg.children) b.classList.toggle('on', b.dataset.style === prefs.style);
     rakeRow.hidden = prefs.style === 'cfd' || prefs.style === 'ink';
+    tallRow.hidden = wideRow.hidden = !STYLES[prefs.style].stretch;
     aim();
   };
   let posing = false;
@@ -524,7 +579,35 @@ export function createWindTunnel(env) {
     pose.base.premultiply(new THREE.Quaternion().setFromAxisAngle(AXES[axis], Math.PI / 2));
     settled();
   } }, label);
-  const rakeRow = slider('Slice', 'Move the smoke nozzles across the model', -100, 100, 0, (v) => { rake = v / 100; aim(); });
+  const rakeRow = slider('Slice', 'Move the lines or smoke across the model (up and down when they lie flat)', -100, 100, 0, (v) => { rake = v / 100; aim(); });
+  const airTo = (v) => { prefs.rotate = v; save(); showSheet(); aim(); };
+  const rotateRow = slider('Rotate', 'Turn the lines, smoke or laser sheet around the wind. The model stays put', ...LIMITS.rotate, prefs.rotate, airTo);
+  const uprightBtn = h('button', { class: 'btn', title: 'Stand the sheet upright, along the middle of the model', onClick: () => { rotateRow.set(0); airTo(0); } }, 'Upright');
+  const flatBtn = h('button', { class: 'btn', title: 'Lay the sheet flat, across the width of the model', onClick: () => { rotateRow.set(90); airTo(90); } }, 'Flat');
+  function showSheet() {
+    uprightBtn.classList.toggle('on', prefs.rotate === 0);
+    flatBtn.classList.toggle('on', Math.abs(prefs.rotate) === 90);
+  }
+  showSheet();
+  const tallRow = slider('Height', 'Stretch the flow along its sheet: 0 is normal, 100 fills the tunnel. Turns with Rotate', ...LIMITS.tall, prefs.tall, (v) => { prefs.tall = v; save(); aim(); });
+  const wideRow = slider('Width', 'Make the sheet thicker by adding more streams: 0 is normal, 100 fills the tunnel. Turns with Rotate', ...LIMITS.wide, prefs.wide, (v) => { prefs.wide = v; save(); aim(); });
+  const windRow = slider('Wind', 'How fast the air moves', 10, 300, prefs.speed, (v) => { prefs.speed = v; showSpeed(); save(); });
+  const swirlRow = slider('Swirl', 'How lively the wake and gusts are', 0, 100, prefs.swirl, (v) => { prefs.swirl = v; save(); });
+  const linesRow = slider('Lines', 'How many streams or nozzles', 10, 150, prefs.lines, (v) => { prefs.lines = v; save(); aim(); });
+  // Puts the air and flow back to normal. How the model is posed, the style,
+  // the floor, the part and the detail level are left alone.
+  const defaults = () => {
+    for (const [key, row] of Object.entries({ speed: windRow, swirl: swirlRow, lines: linesRow, rotate: rotateRow, tall: tallRow, wide: wideRow })) {
+      prefs[key] = DEFAULTS[key];
+      row.set(DEFAULTS[key]);
+    }
+    rake = 0;
+    rakeRow.set(0);
+    save();
+    showSpeed();
+    showSheet();
+    aim();
+  };
   const pauseBtn = h('button', { class: 'btn', title: 'Freeze the air', onClick: () => {
     paused = !paused;
     pauseBtn.classList.toggle('on', paused);
@@ -553,10 +636,13 @@ export function createWindTunnel(env) {
   const panel = h('div', { class: 'wt-panel' },
     h('div', { class: 'wt-head' }, h('span', {}, 'Wind tunnel'), h('span', { class: 'wt-speed' }, speedText, ' km/h')),
     styleSeg, partRow,
-    slider('Wind', 'How fast the air moves', 10, 300, prefs.speed, (v) => { prefs.speed = v; showSpeed(); save(); }),
-    slider('Swirl', 'How lively the wake and gusts are', 0, 100, prefs.swirl, (v) => { prefs.swirl = v; save(); }),
-    slider('Lines', 'How many streams or nozzles', 10, 150, prefs.lines, (v) => { prefs.lines = v; save(); aim(); }),
-    rakeRow, turnRow, rollRow, tiltRow,
+    windRow, swirlRow, linesRow,
+    h('div', { class: 'wt-sub' }, 'Flow'),
+    rakeRow, rotateRow,
+    h('div', { class: 'wt-row' }, h('span', {}, ''), h('div', { class: 'wt-quarters wt-pair' }, uprightBtn, flatBtn)),
+    tallRow, wideRow,
+    h('div', { class: 'wt-sub' }, 'Model'),
+    turnRow, rollRow, tiltRow,
     h('div', { class: 'wt-row', title: 'Quarter turns: stand up a model that was laid down for printing' }, h('span', {}, '90°'),
       h('div', { class: 'wt-quarters' },
         quarter('turn', 'Turn', 'Quarter turn around the vertical'),
@@ -566,6 +652,7 @@ export function createWindTunnel(env) {
       floorBtn, pauseBtn,
       h('button', { class: 'btn', title: 'Start again with clean air', onClick: () => flow.reset() }, 'Restart')),
     h('label', { class: 'wt-row' }, h('span', {}, 'Detail'), detailSelect),
+    h('button', { class: 'btn wt-default', title: 'Reset the Wind, Swirl, Lines and Flow sliders. The model stays as you turned it', onClick: defaults }, icon('refresh', 13), 'Default'),
     h('div', { class: 'wt-note' }, info, h('br'), 'Simulated live, for fun. Not engineering data.'));
 
   function rebuild() {

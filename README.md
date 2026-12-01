@@ -69,12 +69,21 @@ Open a model and click **Wind tunnel**. The wind blows from left to right.
 - **Wind**, **Swirl** and **Lines** change the air speed on screen, how lively
   the air is, and how many lines or smoke streams there are. **Slice** moves
   them across the model (Laser, Smoke and Neon).
+- **Rotate** turns the lines, smoke or laser sheet around the wind while the
+  model stays put. **Upright** runs the sheet along the middle of the model;
+  **Flat** lays it across the width, which looks best from above (**Top**).
+  **Slice** then moves a flat sheet up and down.
+- **Height** and **Width** stretch the flow (Smoke and Neon): 0 is normal and
+  100 fills the tunnel. Height runs along the sheet and Width makes it thicker,
+  so both turn with Rotate. Width adds more streams.
 - **Turn**, **Roll** and **Tilt** position the model while the air reacts. The
   **90°** buttons stand up models that were laid down for printing. If a model
   faces backwards, click the 90° **Turn** button twice.
 - **Part** picks one item from a 3MF plate that holds several.
 - **Floor** stands the model on the ground; switch it off to let it fly.
 - **Pause** freezes the air, but you can still move the camera.
+- **Default** resets Wind, Swirl, Lines, Slice, Rotate, Height and Width. The
+  model stays as you turned it, and the style, Part, Floor and Detail are kept.
 - **Detail** sets how fine the simulation is. Start on Low with a less powerful
   graphics card. The tunnel needs one that supports floating-point textures
   (WebGL2), and has only been tested on an RTX 3080 Ti.

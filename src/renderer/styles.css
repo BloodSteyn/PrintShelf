@@ -232,6 +232,9 @@ a:hover { text-decoration: underline; }
 .wt-buttons { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
 .wt-quarters { grid-column: 2 / 4; display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
 .wt-buttons .btn, .wt-quarters .btn { justify-content: center; padding: 5px 4px; font-size: 12px; }
+.wt-sub { padding-top: 7px; border-top: 1px solid var(--line); color: var(--faint); font-size: 11px; }
+.wt-quarters.wt-pair { grid-template-columns: 1fr 1fr; }
+.wt-default { justify-content: center; padding: 5px 4px; font-size: 12px; }
 .wt-note { color: var(--faint); font-size: 11px; }
 
 /* parts and layouts in the viewer */

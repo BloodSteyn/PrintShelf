@@ -252,7 +252,7 @@ const SHADERS = {
     }`,
   dyeCorrect: `
     uniform sampler2D V, Q, Q1, S; uniform ivec3 ND; uniform ivec2 TD; uniform float dt, scale, fade, time;
-    uniform vec3 nozzle; uniform vec2 gap, count; uniform float radius, rainbow, puff;
+    uniform vec3 nozzle; uniform vec2 gap, count, turn; uniform float radius, rainbow, puff;
     vec3 trace(vec3 p, float s) { return p + s * gVel(V, p + 0.5 * s * gVel(V, p, N, T), N, T); }
     vec3 hue(float h) { return clamp(abs(fract(h + vec3(0.0, 2.0, 1.0) / 3.0) * 6.0 - 3.0) - 1.0, 0.0, 1.0); }
     void main() {
@@ -271,6 +271,7 @@ const SHADERS = {
       vec4 d = clamp(first + 0.5 * (now - back), lo, hi) * fade;
       d *= 1.0 - smoothstep(0.6, 1.0, gTri(S, p - 0.5, N, T).a);
       vec2 rel = p.yz - nozzle.yz;
+      rel = vec2(turn.x * rel.x - turn.y * rel.y, turn.y * rel.x + turn.x * rel.y);
       vec2 id = clamp(floor(rel / gap + 0.5), vec2(0.0), count - 1.0);
       float r = length(rel - id * gap);
       float src = (1.0 - smoothstep(radius * 0.45, radius, r)) * (1.0 - smoothstep(1.0, 2.0, abs(p.x - nozzle.x)));
@@ -360,7 +361,8 @@ export class Flow {
     this.seeds = new THREE.DataTexture(this.seedData, 1, this.maxLines, THREE.RGBAFormat, THREE.FloatType);
     this.seeds.needsUpdate = true;
 
-    this.dye = { nozzle: new THREE.Vector3(), gap: new THREE.Vector2(1, 1), count: new THREE.Vector2(1, 1), radius: 1, rainbow: 0, puff: 0, fade: 0.998 };
+    // turn = cos and sin of how far the grid of nozzles is turned around the wind
+    this.dye = { nozzle: new THREE.Vector3(), turn: new THREE.Vector2(1, 0), gap: new THREE.Vector2(1, 1), count: new THREE.Vector2(1, 1), radius: 1, rainbow: 0, puff: 0, fade: 0.998 };
 
     const tri = new THREE.BufferGeometry();
     tri.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
