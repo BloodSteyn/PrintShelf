@@ -44,6 +44,12 @@ the window. `npm run samples` writes a small test library to `./samples`.
   with every part in place and per-part filament colours.
 - **Wind tunnel**: five styles (Laser, Smoke, CFD, Neon, Ink), all drawn from the
   same simulated air. See [Using the wind tunnel](#using-the-wind-tunnel).
+- **Assembled view**: switch a Bambu/Orca 3MF between **Plate** and
+  **Assembled** (the assembly layout saved in the file). For loose STL, OBJ or
+  PLY parts, select them, or open their folder, and choose **View together**:
+  parts exported from one assembled model line up by themselves. **Parts**
+  shows or hides each one. Printshelf uses saved positions and never guesses
+  how parts fit; it says so when they don't look assembled (an estimate).
 - **Organise**: search, tags (with one-click clearing of the tag filter),
   collections, favourites, creator / licence / source URL, notes, printed
   status, print queue. The details panel can stay open while you browse.

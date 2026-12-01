@@ -241,7 +241,7 @@ const SURFACE_BODY = /* glsl */`
 // ---------------------------------------------------------------- tunnel
 /**
  * @param {{renderer: THREE.WebGLRenderer, scene: THREE.Scene, cam: THREE.PerspectiveCamera, controls: object,
- *          root: THREE.Object3D, lights: THREE.Light[], stageEl: HTMLElement}} env
+ *          root: THREE.Object3D, lights: THREE.Light[], stageEl: HTMLElement, whole?: boolean}} env
  */
 export function createWindTunnel(env) {
   const { renderer, scene, cam, controls, root, lights, stageEl } = env;
@@ -254,7 +254,7 @@ export function createWindTunnel(env) {
   const before = { background: scene.background, lights: lights.map((l) => l.intensity), cam: cam.position.clone(), target: controls.target.clone() };
   // Print plates often hold several things: start with the biggest one.
   const parts = listParts(root);
-  let part = parts.length > 1 ? parts[0].item : null;
+  let part = !env.whole && parts.length > 1 ? parts[0].item : null;
   const showPart = () => { for (const p of parts) for (const m of p.meshes) m.visible = part === null || p.item === part; };
   showPart();
   let points = samplePoints(root);
@@ -547,7 +547,7 @@ export function createWindTunnel(env) {
     pose3d();
     rebuild();
     look();
-  } }, h('option', { value: '' }, 'Whole plate'), parts.map((p, i) => h('option', { value: p.item }, `Part ${i + 1} (${p.size.map((v) => Math.round(v)).join(' × ')} mm)`)));
+  } }, h('option', { value: '' }, env.whole ? 'Whole model' : 'Whole plate'), parts.map((p, i) => h('option', { value: p.item }, `Part ${i + 1} (${p.size.map((v) => Math.round(v)).join(' × ')} mm)`)));
   partSelect.value = part === null ? '' : String(part);
   const partRow = parts.length > 1 && h('label', { class: 'wt-row', title: 'Which thing on the plate to test' }, h('span', {}, 'Part'), partSelect);
   const panel = h('div', { class: 'wt-panel' },

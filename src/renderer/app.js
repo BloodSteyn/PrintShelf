@@ -1,5 +1,6 @@
 import { h, icon, fmtSize, toast, call, native, thumbUrl, debounce, popover, prompt } from './ui.js';
-import { openViewer, closeViewer, isViewerOpen } from './viewer.js';
+import { openViewer, openTogether, closeViewer, isViewerOpen } from './viewer.js';
+import { SET_EXTS } from './meshload.js';
 import { renderDetail } from './detail.js';
 import { pages } from './views.js';
 
@@ -16,6 +17,7 @@ const S = {
   scan: null, ai: null,
 };
 const $ = (id) => document.getElementById(id);
+const MAX_TOGETHER = 100;
 const CARD_MIN = { s: 132, m: 176, l: 240 };
 
 // ------------------------------------------------------------------ actions
@@ -63,6 +65,14 @@ const A = {
   },
   view(file) {
     openViewer(file, { onSlicer: (e) => A.slicerMenu(e.currentTarget, [file.id]) });
+  },
+  together(items) {
+    const files = items.filter((f) => !f.folder && SET_EXTS.has(f.ext));
+    if (files.length < 2) return toast('View together needs at least two STL, OBJ or PLY files. 3MF files have their own Assembled view.', 'error');
+    if (files.length > MAX_TOGETHER) return toast(`That is ${files.length} files. Open a smaller folder or select up to ${MAX_TOGETHER}.`, 'error');
+    if (files.reduce((n, f) => n + (f.size || 0), 0) > 1.5e9) return toast('Those files are too big to show together. Select fewer.', 'error');
+    const ids = files.map((f) => f.id);
+    openTogether(files, { onSlicer: (e) => A.slicerMenu(e.currentTarget, ids) });
   },
   go(view, scope) {
     S.view = view;
@@ -218,6 +228,7 @@ function renderToolbar() {
       f.tags.length ? h('span', { class: 'btn-x', title: 'Clear tag filter', onClick: (e) => { e.stopPropagation(); document.querySelectorAll('.popover').forEach((p) => p.remove()); f.tags = []; render(); } }, icon('x', 12)) : null),
     fmtSel, printSel, sortSel,
     f.dir ? h('button', { class: 'btn' + (f.flat ? ' on' : ''), title: 'Flat view shows everything beneath this folder', onClick: () => { f.flat = !f.flat; render(); } }, 'Flat view') : null,
+    f.dir ? h('button', { class: 'btn', title: 'Show the STL, OBJ and PLY files listed here as one model, using the positions saved in them', onClick: () => A.together(S.items) }, icon('cube', 14), 'View together') : null,
     seg([['s', 'S', 'Small cards'], ['m', 'M', 'Medium cards'], ['l', 'L', 'Large cards']], S.cardSize, (v) => { S.cardSize = v; localStorage.cardSize = v; }),
     h('button', { class: 'btn icon-only' + (S.pinDetail ? ' on' : ''), title: S.pinDetail ? 'Details panel stays open (click to show it only when a model is selected)' : 'Keep the details panel open', onClick: () => {
       S.pinDetail = !S.pinDetail; localStorage.pinDetail = S.pinDetail ? '1' : '0'; renderToolbar(); showDetail(detailId);
@@ -406,6 +417,7 @@ function updateSelection() {
     const ids = [...S.sel];
     $('content').append(h('div', { class: 'bulk' },
       h('b', {}, `${ids.length} selected`),
+      h('button', { class: 'btn small', title: 'Show the selected STL, OBJ and PLY files as one model', onClick: () => A.together(S.items.filter((i) => S.sel.has(i.id))) }, icon('cube', 13), 'View together'),
       h('button', { class: 'btn small', onClick: () => A.addTags(ids) }, icon('tag', 13), 'Tag'),
       h('button', { class: 'btn small', onClick: (e) => A.collect(e.currentTarget, ids) }, icon('layers', 13), 'Collect'),
       h('button', { class: 'btn small', onClick: () => A.queue(ids) }, icon('printer', 13), 'Queue'),
@@ -421,7 +433,8 @@ function cardMenu(e, f) {
   const ids = S.sel.size > 1 && S.sel.has(f.id) ? [...S.sel] : [f.id];
   const anchor = { getBoundingClientRect: () => ({ left: e.clientX, right: e.clientX, top: e.clientY, bottom: e.clientY }) };
   popover(anchor, [
-    ids.length === 1 ? { label: 'Open in viewer', icon: 'eye', onClick: () => A.view(f) } : null,
+    ids.length === 1 ? { label: 'Open in viewer', icon: 'eye', onClick: () => A.view(f) }
+      : { label: 'View together', icon: 'cube', onClick: () => A.together(S.items.filter((i) => ids.includes(i.id))) },
     ...S.slicers.slice(0, 6).map((s) => ({ label: 'Open in ' + s.name, icon: 'external', onClick: () => A.openSlicer(ids, s.name) })),
     { label: 'Reveal in Explorer', icon: 'folder', onClick: () => native('reveal', { id: f.id }) },
     '-',
