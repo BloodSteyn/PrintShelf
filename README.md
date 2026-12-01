@@ -24,6 +24,15 @@ engineering data.
 | **Neon** | **Ink** |
 | ![Neon style: glowing blue lines that turn orange in swirling air](docs/screenshots/wind-tunnel-neon.png) | ![Ink style: rainbow dye mixing behind the model](docs/screenshots/wind-tunnel-ink.png) |
 
+Turn the flow on its side with **Flat**, and it spreads out around the model
+like a wake on water:
+
+![Neon style laid flat: glowing lines sweep around a jet ski and swirl behind it](docs/screenshots/wind-tunnel-neon-flat.png)
+
+| Laser, flat | Smoke, flat |
+| --- | --- |
+| ![Laser style laid flat: green lines part around a jet ski, with a bright stripe along its hull](docs/screenshots/wind-tunnel-laser-flat.png) | ![Smoke style laid flat: white smoke streams around a jet ski and curls up behind it](docs/screenshots/wind-tunnel-smoke-flat.png) |
+
 ## Run
 
     npm install
