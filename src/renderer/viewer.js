@@ -12,9 +12,15 @@ let current = null;
 
 export function closeViewer() {
   const el = document.getElementById('viewer');
-  if (current) { current.dispose(); current = null; }
-  el.hidden = true;
-  el.replaceChildren();
+  // Whatever goes wrong while freeing the model, the viewer must still close,
+  // or the Library button and Esc stop working.
+  try { if (current) current.dispose(); }
+  catch (e) { console.error('Viewer clean-up failed:', e); }
+  finally {
+    current = null;
+    el.hidden = true;
+    el.replaceChildren();
+  }
 }
 
 export function isViewerOpen() { return !document.getElementById('viewer').hidden; }
@@ -121,7 +127,7 @@ async function openMesh(source, stageEl, tools) {
       if (tunnel) { tunnel.dispose(); tunnel = null; }
       controls.dispose();
       // Hidden parts are out of the scene, so put them back to free them too.
-      for (const p of pieces) p.home.add(p.mesh);
+      for (const p of pieces) if (p.home && !p.mesh.parent) p.home.add(p.mesh);
       if (model) { setNeutral(false); disposeObject(model.object); }
       if (gridHelper) { gridHelper.geometry.dispose(); gridHelper.material.dispose(); }
       for (const m of grays.values()) m.dispose();
@@ -167,11 +173,13 @@ async function openMesh(source, stageEl, tools) {
   }
   if (!alive) { disposeObject(model.object); return; }
   loading.remove();
+  // home = the group a mesh is taken out of to hide it. A file that is a single
+  // mesh has none: it is the whole model, so it is never hidden.
   model.object.traverse((m) => { if (m.isMesh) pieces.push({ mesh: m, home: m.parent }); });
   const names = model.names || [];
   // Connector holes, modifiers and support shapes are not part of the print.
   const solid = pieces.filter((p) => !p.mesh.userData.helper);
-  if (solid.length) for (const p of pieces) if (p.mesh.userData.helper) p.home.remove(p.mesh);
+  if (solid.length) for (const p of pieces) if (p.home && p.mesh.userData.helper) p.home.remove(p.mesh);
   const real = solid.length ? solid : pieces;
   const st = stage(model);
   scene.add(st.root);
@@ -237,6 +245,7 @@ async function openMesh(source, stageEl, tools) {
     if (windOn) setTunnel(false);
     fn();
     for (const p of real) {
+      if (!p.home) continue;
       if (hidden.has(partOf(p))) p.home.remove(p.mesh);
       else if (!p.mesh.parent) p.home.add(p.mesh);
     }
